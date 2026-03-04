@@ -1,0 +1,35 @@
+{
+  "name": "ai-comic-frontend",
+  "version": "1.0.0",
+  "description": "Vue 3 AI Comic Platform (Webpack)",
+  "main": "index.js",
+  "scripts": {
+    "start": "webpack serve --mode development",
+    "build": "webpack --mode production"
+  },
+  "dependencies": {
+    "vue": "^3.4.0",
+    "vue-router": "^4.2.0",
+    "lucide-vue-next": "^0.300.0",
+    "clsx": "^2.1.0",
+    "tailwind-merge": "^2.2.0",
+    "class-variance-authority": "^0.7.0",
+    "tailwindcss": "^3.4.0",
+    "autoprefixer": "^10.4.0",
+    "postcss": "^8.4.0"
+  },
+  "devDependencies": {
+    "webpack": "^5.89.0",
+    "webpack-cli": "^5.1.0",
+    "webpack-dev-server": "^4.15.0",
+    "vue-loader": "^17.4.0",
+    "@vue/compiler-sfc": "^3.4.0",
+    "babel-loader": "^9.1.0",
+    "@babel/core": "^7.23.0",
+    "@babel/preset-env": "^7.23.0",
+    "css-loader": "^6.8.0",
+    "style-loader": "^3.3.0",
+    "postcss-loader": "^7.3.0",
+    "html-webpack-plugin": "^5.6.0"
+  }
+}

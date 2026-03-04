@@ -1,0 +1,5 @@
+ALTER TABLE images
+  ADD COLUMN expires_at DATETIME NULL;
+
+ALTER TABLE videos
+  ADD COLUMN expires_at DATETIME NULL;
