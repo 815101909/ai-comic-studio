@@ -74,6 +74,21 @@
                 Generating image...
               </p>
             </div>
+            <div v-else-if="scene.imageError" class="flex h-full flex-col items-center justify-center gap-2">
+              <p class="text-xs text-muted-foreground">
+                {{ scene.imageError }}
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                :disabled="!scene.imagePrompt"
+                class="gap-1.5 text-xs"
+                @click="onGenerateImage(scene)"
+              >
+                <RefreshCw class="h-3.5 w-3.5" />
+                重试生成
+              </Button>
+            </div>
             <button
               v-else
               :disabled="!scene.imagePrompt"
@@ -98,7 +113,7 @@
           <Button
             variant="outline"
             size="sm"
-            :disabled="!scene.imageUrl || scene.generatingVideo || !scene.videoPrompt"
+            :disabled="scene.generatingVideo || !scene.videoPrompt"
             class="gap-1.5 text-xs"
             @click="onGenerateVideo(scene)"
           >
@@ -142,13 +157,13 @@
             </div>
             <button
               v-else
-              :disabled="!scene.imageUrl || !scene.videoPrompt"
+              :disabled="!scene.videoPrompt"
               class="flex h-full w-full flex-col items-center justify-center gap-2 transition-colors hover:bg-secondary/80 disabled:cursor-not-allowed"
               @click="onGenerateVideo(scene)"
             >
               <Video class="h-10 w-10 text-muted-foreground/40" />
               <p class="text-xs text-muted-foreground">
-                {{ scene.imageUrl ? "Click to generate video" : "Generate image first" }}
+                Click to generate video
               </p>
             </button>
           </div>

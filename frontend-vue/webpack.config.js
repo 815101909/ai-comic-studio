@@ -51,7 +51,18 @@ module.exports = {
       directory: path.join(__dirname, 'public'),
     },
     compress: true,
-    port: 8080,
+    host: '127.0.0.1',
+    port: 5173,
     historyApiFallback: true,
+    proxy: {
+      '/api': {
+        target: 'http://127.0.0.1:8081',
+        changeOrigin: true,
+      },
+      '/upload': {
+        target: 'http://127.0.0.1:8081',
+        changeOrigin: true,
+      },
+    },
   },
 };

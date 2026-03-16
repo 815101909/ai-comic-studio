@@ -56,7 +56,7 @@ const projects = ref([])
 
 onMounted(async () => {
   try {
-    const res = await fetch('http://localhost:8081/api/projects', {
+    const res = await fetch('/api/projects', {
       credentials: 'include'
     })
     const data = await res.json()

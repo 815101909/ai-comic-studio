@@ -237,6 +237,16 @@ public class ProjectController {
             c.setName(name);
             c.setDescription(Optional.ofNullable(m.get("description")).map(Object::toString).orElse(""));
             c.setPrompt(Optional.ofNullable(m.get("prompt")).map(Object::toString).orElse(""));
+            String imageUrl = Optional.ofNullable(m.get("imageUrl")).map(Object::toString).orElse("").trim();
+            if (!imageUrl.isEmpty()) {
+                Image img = new Image();
+                img.setProjectId(projectId);
+                img.setShotId(null);
+                img.setUrl(imageUrl);
+                img.setStatus(Image.Status.DONE);
+                Image savedImg = images.save(img);
+                c.setRefImageId(savedImg.getId());
+            }
             c.setStatus(org.example.backend.entity.Character.Status.DONE);
             characters.save(c);
             count++;
@@ -543,7 +553,28 @@ public class ProjectController {
                 res.put("story", expanded);
             }
         });
-        if (!res.containsKey("story")) res.put("story", "");
+        if (!res.containsKey("story")) {
+            String desc = Optional.ofNullable(p.getDescription()).orElse("");
+            if (desc != null && !desc.trim().isEmpty()) {
+                res.put("story", desc);
+            } else {
+                List<Scene> sc2 = scenes.findByProjectId(projectId);
+                sc2.sort(Comparator.comparing(Scene::getSeq));
+                StringBuilder sb = new StringBuilder();
+                int limit = 8;
+                int count = 0;
+                for (Scene s : sc2) {
+                    String syn = Optional.ofNullable(s.getSynopsis()).orElse("").trim();
+                    if (!syn.isEmpty()) {
+                        if (sb.length() > 0) sb.append("。");
+                        sb.append(syn);
+                        count++;
+                        if (count >= limit) break;
+                    }
+                }
+                res.put("story", sb.toString());
+            }
+        }
         List<Map<String, Object>> chars = new ArrayList<>();
         for (org.example.backend.entity.Character c : characters.findByProjectId(projectId)) {
             Map<String, Object> m = new HashMap<>();

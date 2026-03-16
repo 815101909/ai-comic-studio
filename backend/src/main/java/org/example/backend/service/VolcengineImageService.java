@@ -101,7 +101,7 @@ public class VolcengineImageService {
             Map<String, Object> body = new HashMap<>();
             body.put("model", arkModel);
             body.put("prompt", prompt);
-            body.put("sequential_image_generation", "disabled");
+            body.put("sequential_image_generation", (images != null && !images.isEmpty()) ? "auto" : "disabled");
             body.put("response_format", "url");
             body.put("size", arkSize);
             body.put("stream", false);

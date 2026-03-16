@@ -3,6 +3,7 @@ package org.example.backend.util;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.SignatureAlgorithm;
+import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
 import org.example.backend.entity.User;
 import org.springframework.beans.factory.annotation.Value;
@@ -23,7 +24,14 @@ public class JwtUtil {
     private long expSeconds;
 
     private Key getKey() {
-        return Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        String v = secret == null ? "" : secret.trim();
+        byte[] keyBytes;
+        if (v.startsWith("base64:")) {
+            keyBytes = Decoders.BASE64.decode(v.substring(7));
+        } else {
+            keyBytes = v.getBytes(StandardCharsets.UTF_8);
+        }
+        return Keys.hmacShaKeyFor(keyBytes);
     }
 
     public String generate(User user) {

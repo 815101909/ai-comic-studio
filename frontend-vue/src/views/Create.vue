@@ -109,7 +109,7 @@ const updateProject = (updates) => {
 const ensureProject = async () => {
   if (projectData.projectId) return
   try {
-    const resp = await fetch('http://localhost:8081/api/projects', {
+    const resp = await fetch('/api/projects', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',

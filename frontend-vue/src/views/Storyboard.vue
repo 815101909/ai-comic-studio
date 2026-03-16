@@ -214,7 +214,7 @@ const characterInfoMap = computed(() => {
 const ensureProjectId = async () => {
   if (localProjectId.value) return localProjectId.value
   try {
-    const resp = await fetch('http://localhost:8081/api/projects', {
+    const resp = await fetch('/api/projects', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
@@ -246,7 +246,7 @@ const loadScenesFromProject = async () => {
   if (!pid) return
   try {
     // load meta
-    const metaRes = await fetch(`http://localhost:8081/api/projects/${pid}/detail`, {
+    const metaRes = await fetch(`/api/projects/${pid}/detail`, {
       credentials: 'include'
     })
     if (metaRes.ok) {
@@ -258,7 +258,7 @@ const loadScenesFromProject = async () => {
       metaCharacters.value = Array.isArray(meta.characters) ? meta.characters : []
     }
     // load scenes
-    const res = await fetch(`http://localhost:8081/api/projects/${pid}/scenes`, {
+    const res = await fetch(`/api/projects/${pid}/scenes`, {
       credentials: 'include'
     })
     if (!res.ok) return
@@ -271,6 +271,7 @@ const loadScenesFromProject = async () => {
         imagePrompt: s.imagePrompt || '',
         videoPrompt: s.videoPrompt || '',
         imageUrl: s.imageUrl || null,
+        imageError: null,
         videoUrl: s.videoUrl || null,
         generatingImage: false,
         generatingVideo: false,
@@ -290,7 +291,7 @@ onMounted(async () => {
 const generateScenes = async () => {
   isGeneratingScenes.value = true
   try {
-    const res = await fetch('http://localhost:8081/api/storyboard/generate', {
+    const res = await fetch('/api/storyboard/generate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -308,6 +309,7 @@ const generateScenes = async () => {
         imagePrompt: scene.imagePrompt || '',
         videoPrompt: scene.videoPrompt || '',
         imageUrl: null,
+        imageError: null,
         videoUrl: null,
         generatingImage: false,
         generatingVideo: false,
@@ -316,7 +318,7 @@ const generateScenes = async () => {
       scenes.value = newScenes
       const pid = await ensureProjectId()
       if (pid) {
-        await fetch(`http://localhost:8081/api/projects/${pid}/scenes/replace`, {
+        await fetch(`/api/projects/${pid}/scenes/replace`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
@@ -369,7 +371,7 @@ const scheduleSceneSave = (scene) => {
       ]
     }
     try {
-      await fetch(`http://localhost:8081/api/projects/${pid}/scenes/content`, {
+      await fetch(`/api/projects/${pid}/scenes/content`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -385,23 +387,77 @@ const generateSceneImage = async (scene) => {
   updateScene(scene.id, { generatingImage: true })
   try {
     const referenceImages = []
+    const referenceNames = []
+    const missingNames = []
+    const isPublicUrl = (u) => {
+      if (!u || typeof u !== 'string') return false
+      try {
+        const parsed = new URL(u)
+        const host = (parsed.hostname || '').toLowerCase()
+        return !(host === 'localhost' || host === '127.0.0.1' || host === '::1')
+      } catch {
+        return false
+      }
+    }
+    const summarize = (text, maxLen = 160) => {
+      const t = (text || '').replace(/\s+/g, ' ').trim()
+      if (t.length <= maxLen) return t
+      return t.slice(0, maxLen) + '...'
+    }
     if (Array.isArray(scene.characters)) {
       for (const name of scene.characters) {
         const url = characterImageMap.value.get(name)
-        if (url) {
+        if (url && isPublicUrl(url)) {
           referenceImages.push(url)
+          referenceNames.push(name)
+        } else {
+          missingNames.push(name)
         }
       }
     }
     let promptText = scene.imagePrompt
-    if (Array.isArray(scene.characters) && scene.characters.length > 0 && referenceImages.length > 0) {
-      const lines = scene.characters.map((name, index) => {
+    if (referenceImages.length > 0) {
+      const lines = referenceNames.map((name, index) => {
         const desc = characterInfoMap.value.get(name) || ''
-        return `${index + 1}. ${name}${desc ? ` - ${desc}` : ''}`
+        return `images[${index + 1}] -> ${name}${desc ? ` - ${desc}` : ''}`
       })
-      promptText = `${scene.imagePrompt}\n\n参考角色顺序（与 images 数组一致）：\n${lines.join('\n')}`
+      const consistency = [
+        '一致性要求：',
+        '1) 仅绘制上述角色，不新增或替换角色；',
+        '2) 每位角色的发色、发型、服饰、配饰、面部特征须严格与对应参考图一致；',
+        '3) 若文本与参考图冲突，以参考图为准；',
+        '4) 禁止风格漂移，保持与参考图风格一致；'
+      ].join('\n')
+      promptText = `${scene.imagePrompt}\n\n严格对应关系（按顺序）：\n${lines.join('\n')}\n\n${consistency}`
     }
-    const res = await fetch('http://localhost:8081/api/image/generate', {
+    const idx = scenes.value.findIndex((s) => s.id === scene.id)
+    let prevSummary = ''
+    if (idx > 0) {
+      const prev = scenes.value[idx - 1]
+      if (prev && prev.imageUrl && isPublicUrl(prev.imageUrl)) {
+        referenceImages.push(prev.imageUrl)
+        promptText = `${promptText}\n\nimages[最后一张] -> 上一镜头参考图（用于保持风格与角色一致性，不改变角色设定）。`
+      } else {
+        promptText = `${promptText}\n\n上一镜头为本地图片，无法作为远程参考图传入，请根据上一镜头风格在本次图像中保持一致。`
+      }
+      prevSummary = summarize(prev?.description || '')
+    }
+    const continuity = [
+      '连贯性指令：',
+      prevSummary ? `上一镜头概要：${prevSummary}` : '本镜头为首镜或无上一镜头图片参考。',
+      '请保持：',
+      '- 整体色彩与光照基调连续（除非剧本要求变化）',
+      '- 角色服装/道具/贴纸/磨损程度不突变',
+      '- 场景中关键物件位置与材质保持一致',
+      '- 镜头轴线与方向延续（避免突然反轴），构图风格统一',
+      '- 除非描述指出变化，不要突然改变时间、天气与环境风格'
+    ].join('\n')
+    promptText = `${promptText}\n\n${continuity}`
+    if (missingNames.length > 0) {
+      promptText = `${promptText}\n\n以下角色暂无参考图，请根据描述保持一致性：${missingNames.join('、')}`
+      try { console.warn('缺少角色参考图', missingNames) } catch {}
+    }
+    const res = await fetch('/api/image/generate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -413,27 +469,57 @@ const generateSceneImage = async (scene) => {
       })
     })
     const data = await res.json()
-    if (data.image) {
+    if (res.ok && data.image) {
       updateScene(scene.id, { imageUrl: data.image, generatingImage: false })
       await saveSceneMedia(scene.sceneNumber, data.image, null)
     } else {
-      updateScene(scene.id, { generatingImage: false })
+      const msg = data && data.error ? String(data.error) : '生成失败'
+      updateScene(scene.id, { generatingImage: false, imageError: msg })
     }
   } catch (error) {
-    updateScene(scene.id, { generatingImage: false })
+    updateScene(scene.id, { generatingImage: false, imageError: '生成失败' })
   }
 }
 
 const generateSceneVideo = async (scene) => {
-  if (!scene.imageUrl) return
+  if (!scene.imageUrl) {
+    await generateSceneImage(scene)
+    const latest = scenes.value.find((s) => s.id === scene.id)
+    if (!latest || !latest.imageUrl) {
+      updateScene(scene.id, { generatingVideo: false, videoError: '图片生成失败，无法生成视频' })
+      return
+    }
+    scene = latest
+  }
   updateScene(scene.id, { generatingVideo: true, videoError: null })
   try {
-    const res = await fetch('http://localhost:8081/api/video/generate', {
+    const idx = scenes.value.findIndex((s) => s.id === scene.id)
+    const summarize = (text, maxLen = 160) => {
+      const t = (text || '').replace(/\s+/g, ' ').trim()
+      if (t.length <= maxLen) return t
+      return t.slice(0, maxLen) + '...'
+    }
+    let videoPromptText = scene.videoPrompt || ''
+    if (idx > 0) {
+      const prev = scenes.value[idx - 1]
+      const prevSummary = summarize(prev?.description || '')
+      const continuity = [
+        '连贯性指令：',
+        prevSummary ? `上一镜头概要：${prevSummary}` : '本镜头为首镜或无上一镜头参考。',
+        '请保持镜头语法连贯：',
+        '- 镜头轴线与方向延续（避免 180 度反轴）',
+        '- 角色出入场与站位衔接，不突然跳位/变形/换装',
+        '- 运动轨迹与速度顺接，不突变',
+        '- 除非描述指出变化，不要突然改变时间、光线、天气'
+      ].join('\n')
+      videoPromptText = `${videoPromptText}\n\n${continuity}`
+    }
+    const res = await fetch('/api/video/generate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        imageUrl: scene.imageUrl,
-        prompt: scene.videoPrompt
+        imageUrl: scene.imageUrl || '',
+        prompt: videoPromptText
       })
     })
     const data = await res.json()
@@ -449,14 +535,17 @@ const generateSceneVideo = async (scene) => {
           await saveSceneMedia(scene.sceneNumber, null, result.videoUrl)
         } else {
           console.error('Video generation timeout or failed', { taskId })
-          const message = result.status && result.status !== 'TIMEOUT'
-            ? `生成失败 (${result.status})`
-            : '生成超时，请稍后重试'
+          const message = result && result.message
+            ? String(result.message)
+            : (result.status && result.status !== 'TIMEOUT'
+              ? `生成失败 (${result.status})`
+              : '生成超时，请稍后重试')
           updateScene(scene.id, { generatingVideo: false, videoError: message })
         }
       } else {
+        const errMsg = (data && data.error) ? String(data.error) : '未获取到任务ID'
         console.error('Video generation task id missing', data)
-        updateScene(scene.id, { generatingVideo: false, videoError: '未获取到任务ID' })
+        updateScene(scene.id, { generatingVideo: false, videoError: errMsg })
       }
     }
   } catch (error) {
@@ -478,7 +567,7 @@ const saveSceneMedia = async (sceneNumber, imageUrl, videoUrl) => {
     ]
   }
   try {
-    await fetch(`http://localhost:8081/api/projects/${pid}/scenes/media`, {
+    await fetch(`/api/projects/${pid}/scenes/media`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
@@ -493,21 +582,23 @@ const pollVideoTask = async (taskId) => {
   for (let i = 0; i < 900; i++) {
     await new Promise((resolve) => setTimeout(resolve, 2000))
     try {
-      const res = await fetch(`http://localhost:8081/api/video/tasks/${taskId}`)
+      const res = await fetch(`/api/video/tasks/${taskId}`)
       if (!res.ok) continue
       const data = await res.json()
       if (data.videoUrl) {
         return { videoUrl: data.videoUrl }
       }
       const status = (data.status || '').toUpperCase()
+      const message = data.message || data.error || ''
       if (status) {
         lastStatus = status
       }
       if (status && status !== 'PENDING' && status !== 'RUNNING') {
         console.warn('Video task status', { taskId, status, data })
+        return { videoUrl: null, status, message }
       }
       if (status === 'FAILED' || status === 'CANCELED') {
-        return { videoUrl: null, status }
+        return { videoUrl: null, status, message }
       }
     } catch (error) {
       console.error('Video task poll failed', { taskId, error })

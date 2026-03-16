@@ -2,6 +2,8 @@ package org.example.backend.controller;
 
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+import org.springframework.beans.factory.annotation.Value;
 
 import java.util.*;
 
@@ -12,13 +14,18 @@ public class ApiController {
     private final org.example.backend.service.DeepSeekService deepSeekService;
     private final org.example.backend.service.VolcengineImageService volcengineImageService;
     private final org.example.backend.service.VolcengineVideoService volcengineVideoService;
+    private final org.example.backend.service.FileStorageService fileStorageService;
+    @Value("${aicomic.publicBaseUrl:}")
+    private String publicBaseUrl;
 
     public ApiController(org.example.backend.service.DeepSeekService deepSeekService,
                          org.example.backend.service.VolcengineImageService volcengineImageService,
-                         org.example.backend.service.VolcengineVideoService volcengineVideoService) {
+                         org.example.backend.service.VolcengineVideoService volcengineVideoService,
+                         org.example.backend.service.FileStorageService fileStorageService) {
         this.deepSeekService = deepSeekService;
         this.volcengineImageService = volcengineImageService;
         this.volcengineVideoService = volcengineVideoService;
+        this.fileStorageService = fileStorageService;
     }
 
     @GetMapping("/health")
@@ -132,7 +139,10 @@ public class ApiController {
                 imageUrl = volc.get();
                 usedArk = true;
             } else {
-                imageUrl = "https://images.unsplash.com/photo-1620641788421-7a1c342ea42e?w=1000&auto=format&fit=crop&q=60";
+                Map<String, Object> err = new HashMap<>();
+                err.put("error", "生成失败");
+                err.put("source", "error");
+                return err;
             }
         } else if ("character".equalsIgnoreCase(type)) {
             String name = Optional.ofNullable((String) body.get("name")).orElse("角色");
@@ -140,14 +150,17 @@ public class ApiController {
             String genre = Optional.ofNullable((String) body.get("genre")).orElse("通用");
             String style = Optional.ofNullable((String) body.get("style")).orElse("动漫风格");
             String prompt = Optional.ofNullable((String) body.get("prompt")).orElse(
-                    "创建一张" + style + "的角色全身立绘。角色名称：" + name + "。角色描述：" + description + "。故事类型：" + genre + "。要求：角色符合描述，不要包含任何文字。"
+                    "创建一张" + style + "的角色立绘。角色名称：" + name + "。角色描述：" + description + "。故事类型：" + genre + "。要求：角色符合描述，不要包含任何文字。"
             );
             Optional<String> volc = volcengineImageService.generateCover(prompt, null, null, null, null);
             if (volc.isPresent()) {
                 imageUrl = volc.get();
                 usedArk = true;
             } else {
-                imageUrl = "https://api.dicebear.com/7.x/avataaars/svg?seed=" + UUID.randomUUID();
+                Map<String, Object> err = new HashMap<>();
+                err.put("error", "生成失败");
+                err.put("source", "error");
+                return err;
             }
         } else if ("scene".equalsIgnoreCase(type)) {
             String base = Optional.ofNullable((String) body.get("prompt")).orElse("Storyboard scene, cinematic lighting");
@@ -169,10 +182,27 @@ public class ApiController {
                 imageUrl = volc.get();
                 usedArk = true;
             } else {
-                imageUrl = "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?w=1000&auto=format&fit=crop&q=60";
+                Map<String, Object> err = new HashMap<>();
+                err.put("error", "生成失败");
+                err.put("source", "error");
+                return err;
             }
         } else {
-            imageUrl = "https://api.dicebear.com/7.x/avataaars/svg?seed=" + UUID.randomUUID();
+            Map<String, Object> err = new HashMap<>();
+            err.put("error", "生成失败");
+            err.put("source", "error");
+            return err;
+        }
+        if (imageUrl != null && !imageUrl.trim().isEmpty()) {
+            String rel = fileStorageService.saveFromUrl(imageUrl, "images", null);
+            if (rel != null) {
+                if (publicBaseUrl != null && !publicBaseUrl.trim().isEmpty()) {
+                    String base = publicBaseUrl.endsWith("/") ? publicBaseUrl.substring(0, publicBaseUrl.length() - 1) : publicBaseUrl;
+                    imageUrl = base + rel;
+                } else {
+                    imageUrl = ServletUriComponentsBuilder.fromCurrentContextPath().path(rel).toUriString();
+                }
+            }
         }
         Map<String, Object> res = new HashMap<>();
         res.put("image", imageUrl);
@@ -184,7 +214,43 @@ public class ApiController {
     public Map<String, Object> generateVideo(@RequestBody Map<String, Object> body) {
         String prompt = Optional.ofNullable((String) body.get("prompt")).orElse("");
         String imageUrl = Optional.ofNullable((String) body.get("imageUrl")).orElse("");
+        if (imageUrl != null && !imageUrl.trim().isEmpty()) {
+            String lower = imageUrl.toLowerCase(Locale.ROOT).trim();
+            boolean looksLocal = lower.contains("localhost") || lower.contains("127.0.0.1") || lower.contains("::1") || lower.startsWith("/upload/");
+            if (looksLocal) {
+                if (publicBaseUrl != null && !publicBaseUrl.trim().isEmpty()) {
+                    int idx = imageUrl.indexOf("/upload/");
+                    if (idx >= 0) {
+                        String rel = imageUrl.substring(idx);
+                        String base = publicBaseUrl.endsWith("/") ? publicBaseUrl.substring(0, publicBaseUrl.length() - 1) : publicBaseUrl;
+                        imageUrl = base + rel;
+                    }
+                } else {
+                    Map<String, Object> err = new HashMap<>();
+                    err.put("error", "imageUrl 非公网可访问，请配置 aicomic.publicBaseUrl 或提供公网 URL");
+                    err.put("source", "error");
+                    return err;
+                }
+            }
+        } else {
+            imageUrl = null;
+        }
         Map<String, Object> res = volcengineVideoService.createImageToVideoTask(prompt, imageUrl);
+        Object urlObj = res.get("videoUrl");
+        if (urlObj != null) {
+            String url = urlObj.toString();
+            if (!url.trim().isEmpty()) {
+                String rel = fileStorageService.saveFromUrl(url, "videos", "mp4");
+                if (rel != null) {
+                    if (publicBaseUrl != null && !publicBaseUrl.trim().isEmpty()) {
+                        String base = publicBaseUrl.endsWith("/") ? publicBaseUrl.substring(0, publicBaseUrl.length() - 1) : publicBaseUrl;
+                        res.put("videoUrl", base + rel);
+                    } else {
+                        res.put("videoUrl", ServletUriComponentsBuilder.fromCurrentContextPath().path(rel).toUriString());
+                    }
+                }
+            }
+        }
         res.put("source", "ark");
         return res;
     }
@@ -192,6 +258,21 @@ public class ApiController {
     @GetMapping("/video/tasks/{taskId}")
     public Map<String, Object> getVideoTask(@PathVariable String taskId) {
         Map<String, Object> res = volcengineVideoService.getTask(taskId);
+        Object urlObj = res.get("videoUrl");
+        if (urlObj != null) {
+            String url = urlObj.toString();
+            if (!url.trim().isEmpty()) {
+                String rel = fileStorageService.saveFromUrl(url, "videos", "mp4");
+                if (rel != null) {
+                    if (publicBaseUrl != null && !publicBaseUrl.trim().isEmpty()) {
+                        String base = publicBaseUrl.endsWith("/") ? publicBaseUrl.substring(0, publicBaseUrl.length() - 1) : publicBaseUrl;
+                        res.put("videoUrl", base + rel);
+                    } else {
+                        res.put("videoUrl", ServletUriComponentsBuilder.fromCurrentContextPath().path(rel).toUriString());
+                    }
+                }
+            }
+        }
         res.put("source", "ark");
         return res;
     }

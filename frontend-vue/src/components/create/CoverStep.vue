@@ -159,7 +159,7 @@ const handleGenerate = async () => {
           (props.projectData.expandedStory || props.projectData.originalStory || '').slice(0, 300)
         ].filter(Boolean).join("；")
 
-    const resp = await fetch('http://localhost:8081/api/image/generate', {
+    const resp = await fetch('/api/image/generate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -175,7 +175,7 @@ const handleGenerate = async () => {
     props.updateProject({ coverImage: data.image })
     if (props.projectData.projectId && data.image) {
       try {
-        await fetch(`http://localhost:8081/api/projects/${props.projectData.projectId}/cover`, {
+        await fetch(`/api/projects/${props.projectData.projectId}/cover`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',

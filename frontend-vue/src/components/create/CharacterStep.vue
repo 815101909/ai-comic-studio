@@ -162,7 +162,7 @@ const removeCharacter = (id) => {
 const persistCharacters = async (list) => {
   if (!props.projectData.projectId) return
   try {
-    await fetch(`http://localhost:8081/api/projects/${props.projectData.projectId}/characters/replace`, {
+    await fetch(`/api/projects/${props.projectData.projectId}/characters/replace`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
@@ -170,7 +170,8 @@ const persistCharacters = async (list) => {
         characters: list.map((c) => ({
           name: c.name || '',
           description: c.description || '',
-          prompt: c.prompt || ''
+          prompt: c.prompt || '',
+          imageUrl: c.imageUrl || ''
         }))
       })
     })
@@ -181,7 +182,7 @@ const persistCharacters = async (list) => {
 const generateCharacterImage = async (character) => {
   updateCharacter(character.id, { generating: true })
   try {
-    const resp = await fetch('http://localhost:8081/api/image/generate', {
+    const resp = await fetch('/api/image/generate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -197,6 +198,8 @@ const generateCharacterImage = async (character) => {
       imageUrl: data.image,
       generating: false
     })
+    // 将角色与形象图持久化到后端
+    await persistCharacters(props.projectData.characters.map((c) => c.id === character.id ? { ...c, imageUrl: data.image } : c))
   } catch (error) {
     console.error("Character image generation failed:", error)
     updateCharacter(character.id, { generating: false })
@@ -208,7 +211,7 @@ const autoGenerateCharacters = async () => {
   try {
     let story = props.projectData.expandedStory || ''
     if (!story && props.projectData.originalStory) {
-      const expandResp = await fetch('http://localhost:8081/api/story/expand', {
+      const expandResp = await fetch('/api/story/expand', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -227,7 +230,7 @@ const autoGenerateCharacters = async () => {
     if (!story) {
       return
     }
-    const resp = await fetch('http://localhost:8081/api/story/characters', {
+    const resp = await fetch('/api/story/characters', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

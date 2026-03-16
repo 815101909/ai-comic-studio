@@ -152,7 +152,7 @@ const handleExpand = async () => {
   
   isExpanding.value = true
   try {
-    const resp = await fetch('http://localhost:8081/api/story/expand', {
+    const resp = await fetch('/api/story/expand', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json'
@@ -169,8 +169,29 @@ const handleExpand = async () => {
       coverPrompt: data.coverPrompt || '',
       title: data.title || props.projectData.title || '未命名漫剧项目'
     })
-    if (props.projectData.projectId) {
-      await fetch(`http://localhost:8081/api/projects/${props.projectData.projectId}`, {
+    let pid = props.projectData.projectId
+    if (!pid) {
+      try {
+        const createResp = await fetch('/api/projects', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({
+            title: data.title || props.projectData.title || '未命名项目',
+            description: props.projectData.originalStory || ''
+          })
+        })
+        if (createResp.ok) {
+          const createData = await createResp.json()
+          if (createData.id) {
+            pid = createData.id
+            props.updateProject({ projectId: pid })
+          }
+        }
+      } catch (e) {}
+    }
+    if (pid) {
+      await fetch(`/api/projects/${props.projectData.projectId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -179,7 +200,7 @@ const handleExpand = async () => {
           description: props.projectData.originalStory || ''
         })
       })
-      await fetch(`http://localhost:8081/api/projects/${props.projectData.projectId}/stories`, {
+      await fetch(`/api/projects/${pid}/stories`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',

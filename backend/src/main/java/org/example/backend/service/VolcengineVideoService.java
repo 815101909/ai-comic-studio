@@ -28,6 +28,8 @@ public class VolcengineVideoService {
     private String arkToken;
     @Value("${aicomic.volc.ark.video.model:doubao-seedance-1-5-pro-251215}")
     private String arkVideoModel;
+    @Value("${aicomic.volc.ark.video.fallbackModel:doubao-seedance-1-5-pro-251215}")
+    private String arkVideoFallbackModel;
 
     private final ObjectMapper mapper = new ObjectMapper();
 
@@ -54,6 +56,9 @@ public class VolcengineVideoService {
                 content.add(imageItem);
             }
             body.put("content", content);
+            body.put("ratio", "adaptive");
+            body.put("duration", 5);
+            body.put("watermark", false);
 
             String bodyJson = mapper.writeValueAsString(body);
             HttpHeaders headers = new HttpHeaders();
@@ -67,6 +72,20 @@ public class VolcengineVideoService {
                 return result;
             }
             JsonNode root = mapper.readTree(resp);
+            // propagate error message if exists
+            JsonNode err = root.path("error");
+            if (err != null && !err.isMissingNode()) {
+                String msg = err.path("message").asText();
+                if (msg != null && !msg.isEmpty()) {
+                    result.put("error", msg);
+                } else {
+                    result.put("error", err.toString());
+                }
+                String code = err.path("code").asText();
+                if (code != null && !code.isEmpty()) {
+                    result.put("code", code);
+                }
+            }
             JsonNode data = root.path("data");
             String taskId = data.path("id").asText();
             if (taskId == null || taskId.isEmpty()) {
@@ -94,6 +113,68 @@ public class VolcengineVideoService {
             }
             if (videoUrl != null && !videoUrl.isEmpty()) {
                 result.put("videoUrl", videoUrl);
+            }
+            if (!result.containsKey("taskId") && !result.containsKey("videoUrl") && !result.containsKey("error")) {
+                // fallback generic message
+                result.put("error", "Video task not accepted");
+            }
+            if (result.containsKey("taskId") || result.containsKey("videoUrl")) {
+                return result;
+            }
+            if (arkVideoFallbackModel != null && !arkVideoFallbackModel.trim().isEmpty()
+                    && !arkVideoFallbackModel.equals(arkVideoModel)) {
+                Map<String, Object> body2 = new HashMap<>();
+                body2.put("model", arkVideoFallbackModel);
+                body2.put("content", content);
+                body2.put("ratio", "adaptive");
+                body2.put("duration", 5);
+                body2.put("watermark", false);
+                String bodyJson2 = mapper.writeValueAsString(body2);
+                HttpEntity<String> entity2 = new HttpEntity<>(bodyJson2, headers);
+                String resp2 = rest.postForObject(arkVideoEndpoint, entity2, String.class);
+                if (resp2 != null && !resp2.trim().isEmpty()) {
+                    JsonNode root2 = mapper.readTree(resp2);
+                    JsonNode err2 = root2.path("error");
+                    if (err2 != null && !err2.isMissingNode()) {
+                        String msg2 = err2.path("message").asText();
+                        if (msg2 != null && !msg2.isEmpty()) {
+                            result.put("error", msg2);
+                        } else {
+                            result.put("error", err2.toString());
+                        }
+                        String code2 = err2.path("code").asText();
+                        if (code2 != null && !code2.isEmpty()) {
+                            result.put("code", code2);
+                        }
+                    }
+                    JsonNode data2 = root2.path("data");
+                    String taskId2 = data2.path("id").asText();
+                    if (taskId2 == null || taskId2.isEmpty()) taskId2 = data2.path("task_id").asText();
+                    if (taskId2 == null || taskId2.isEmpty()) taskId2 = root2.path("id").asText();
+                    if (taskId2 == null || taskId2.isEmpty()) taskId2 = root2.path("task_id").asText();
+                    if (taskId2 != null && !taskId2.isEmpty()) result.put("taskId", taskId2);
+                    String status2 = data2.path("status").asText();
+                    if (status2 == null || status2.isEmpty()) status2 = root2.path("status").asText();
+                    if (status2 != null && !status2.isEmpty()) result.put("status", status2);
+                    String videoUrl2 = extractVideoUrl(data2);
+                    if (videoUrl2 == null || videoUrl2.isEmpty()) videoUrl2 = extractVideoUrl(root2);
+                    if (videoUrl2 != null && !videoUrl2.isEmpty()) result.put("videoUrl", videoUrl2);
+                    if (!result.containsKey("taskId") && !result.containsKey("videoUrl") && !result.containsKey("error")) {
+                        result.put("error", "Video task not accepted");
+                    }
+                }
+            }
+            return result;
+        } catch (org.springframework.web.client.HttpClientErrorException e) {
+            log.error("Ark video task http error: {}", e.getMessage());
+            int code = e.getStatusCode().value();
+            if (code == 401) {
+                result.put("error", "Ark token invalid or missing");
+                result.put("code", "UNAUTHORIZED");
+            } else {
+                String body = e.getResponseBodyAsString();
+                result.put("error", body != null && !body.trim().isEmpty() ? body : "Video task failed");
+                result.put("code", String.valueOf(code));
             }
             return result;
         } catch (Exception e) {
@@ -126,6 +207,17 @@ public class VolcengineVideoService {
                 return result;
             }
             JsonNode root = mapper.readTree(resp);
+            JsonNode err = root.path("error");
+            if (err != null && !err.isMissingNode()) {
+                String msg = err.path("message").asText();
+                if (msg != null && !msg.isEmpty()) {
+                    result.put("error", msg);
+                }
+                String code = err.path("code").asText();
+                if (code != null && !code.isEmpty()) {
+                    result.put("code", code);
+                }
+            }
             JsonNode data = root.path("data");
             String status = data.path("status").asText();
             if (status == null || status.isEmpty()) {
@@ -133,6 +225,10 @@ public class VolcengineVideoService {
             }
             if (status != null && !status.isEmpty()) {
                 result.put("status", status);
+            }
+            String message = data.path("message").asText();
+            if (message != null && !message.isEmpty()) {
+                result.put("message", message);
             }
             String videoUrl = extractVideoUrl(data);
             if (videoUrl == null || videoUrl.isEmpty()) {

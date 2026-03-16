@@ -8,7 +8,7 @@ export const authState = reactive({
 export async function fetchMe() {
   authState.loading = true
   try {
-    const res = await fetch('http://localhost:8081/api/auth/me', {
+    const res = await fetch('/api/auth/me', {
       method: 'GET',
       credentials: 'include',
     })
@@ -27,7 +27,7 @@ export async function fetchMe() {
 
 export async function logout() {
   try {
-    await fetch('http://localhost:8081/api/auth/logout', {
+    await fetch('/api/auth/logout', {
       method: 'POST',
       credentials: 'include',
     })
